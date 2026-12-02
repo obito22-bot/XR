@@ -1,13 +1,15 @@
 const axios = require("axios");
+const path = require("path");
 const Canvas = require("canvas");
 const { createCanvas, registerFont } = Canvas;
-const { getStreamFromURL } = global.utils;
 
 const API_BASE = "https://pin.neokex.xyz";
 const SEARCH_ENDPOINT = {
 	image: "/api/pins",
 	video: "/api/videos"
 };
+// Fallback API (same one the old Pinterest.js in this fork used) - images only
+const FALLBACK_API = "https://toshiro-cmd.vercel.app/api/search/pin";
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 const ITEMS_PER_PAGE = 12;
@@ -16,8 +18,9 @@ const DOWNLOAD_LIMIT = 83 * 1024 * 1024;
 const VIDEO_WIDTHS = [720, 540, 360, 240];
 
 try {
-	registerFont(__dirname + "/assets/font/BeVietnamPro-Regular.ttf", { family: "Pinterest" });
-	registerFont(__dirname + "/assets/font/BeVietnamPro-Bold.ttf", { family: "PinterestBold" });
+	const fontDir = path.join(__dirname, "assets", "font");
+	registerFont(path.join(fontDir, "BeVietnamPro-Regular.ttf"), { family: "Pinterest" });
+	registerFont(path.join(fontDir, "BeVietnamPro-Bold.ttf"), { family: "PinterestBold" });
 }
 catch (err) {
 }
@@ -26,9 +29,18 @@ const FONT_BOLD = "PinterestBold, 'BeVietnamPro-Bold', 'DejaVu Sans', Arial, san
 
 const PIN_RED = "#E60023";
 
+function getStreamFromURL(url, name) {
+	return global.utils.getStreamFromURL(url, name);
+}
+
 function react(api, messageID, emoji) {
-	if (messageID)
+	if (!messageID)
+		return;
+	try {
 		api.setMessageReaction(emoji, messageID, () => { }, true);
+	}
+	catch (err) {
+	}
 }
 
 function cleanText(text) {
@@ -74,17 +86,37 @@ function mp4Urls(hlsUrl) {
 }
 
 async function apiSearch(type, query, bookmark) {
-	const params = { q: query, limit: FETCH_LIMIT };
-	if (bookmark)
-		params.bookmark = bookmark;
-	const { data } = await axios.get(API_BASE + SEARCH_ENDPOINT[type], {
-		params,
-		timeout: 45000,
-		headers: { "user-agent": USER_AGENT, "accept": "application/json" }
-	});
-	if (!data || data.success === false || !Array.isArray(data.results))
-		throw new Error((data && data.error && data.error.message) || "The Pinterest API returned an invalid response");
-	return data;
+	try {
+		const params = { q: query, limit: FETCH_LIMIT };
+		if (bookmark)
+			params.bookmark = bookmark;
+		const { data } = await axios.get(API_BASE + SEARCH_ENDPOINT[type], {
+			params,
+			timeout: 45000,
+			headers: { "user-agent": USER_AGENT, "accept": "application/json" }
+		});
+		if (!data || data.success === false || !Array.isArray(data.results))
+			throw new Error((data && data.error && data.error.message) || "The Pinterest API returned an invalid response");
+		return data;
+	}
+	catch (err) {
+		// main API failed -> try the fallback (images only, first page only)
+		if (type !== "image" || bookmark)
+			throw err;
+		const { data } = await axios.get(FALLBACK_API, {
+			params: { keyword: query, limit: FETCH_LIMIT },
+			timeout: 45000,
+			headers: { "user-agent": USER_AGENT }
+		});
+		const urls = data && data.result && data.result.preview;
+		if (!data || !data.success || !Array.isArray(urls))
+			throw err;
+		return {
+			results: urls.map((url, i) => ({ id: `fb${i}`, image: { url }, title: "" })),
+			bookmark: null,
+			has_more: false
+		};
+	}
 }
 
 function toItem(result, type) {
@@ -104,7 +136,7 @@ function toItem(result, type) {
 		thumbnail,
 		videoUrl: isVideo ? video.url : null,
 		duration: video.duration_seconds || 0,
-		author: cleanText(author.full_name) || cleanText(author.username) || "Unknown",
+		author: cleanText(author.full_name) || cleanText(author.username) || "",
 		authorAvatar: author.avatar || "",
 		likes,
 		link: result.pin_url || result.link || ""
@@ -137,9 +169,15 @@ function roundRect(ctx, x, y, w, h, radius) {
 	ctx.closePath();
 }
 
+// Download the picture ourselves, then give canvas a Buffer (more reliable than loadImage(url))
 async function loadImageSafe(url) {
 	try {
-		return await Canvas.loadImage(url);
+		const res = await axios.get(url, {
+			responseType: "arraybuffer",
+			timeout: 20000,
+			headers: { "user-agent": USER_AGENT }
+		});
+		return await Canvas.loadImage(Buffer.from(res.data));
 	}
 	catch (err) {
 		return null;
@@ -179,39 +217,17 @@ function drawTruncatedText(ctx, text, maxWidth) {
 	return out;
 }
 
-function drawIcon(ctx, kind, x, y, size, color) {
-	ctx.save();
-	ctx.fillStyle = color;
-	ctx.strokeStyle = color;
-	ctx.lineWidth = Math.max(2, size / 12);
+function drawPlay(ctx, x, y, size, color) {
 	const cx = x + size / 2;
 	const cy = y + size / 2;
-	if (kind === "heart") {
-		const s = size / 16;
-		ctx.beginPath();
-		ctx.moveTo(cx, cy + 5 * s);
-		ctx.bezierCurveTo(cx - 8 * s, cy - 1 * s, cx - 5 * s, cy - 8 * s, cx, cy - 4 * s);
-		ctx.bezierCurveTo(cx + 5 * s, cy - 8 * s, cx + 8 * s, cy - 1 * s, cx, cy + 5 * s);
-		ctx.closePath();
-		ctx.fill();
-	}
-	else if (kind === "play") {
-		ctx.beginPath();
-		ctx.moveTo(cx - size / 5, cy - size / 3.5);
-		ctx.lineTo(cx + size / 3.5, cy);
-		ctx.lineTo(cx - size / 5, cy + size / 3.5);
-		ctx.closePath();
-		ctx.fill();
-	}
-	else if (kind === "search") {
-		ctx.beginPath();
-		ctx.arc(cx - size / 12, cy - size / 12, size / 4.2, 0, Math.PI * 2);
-		ctx.stroke();
-		ctx.beginPath();
-		ctx.moveTo(cx + size / 7, cy + size / 7);
-		ctx.lineTo(cx + size / 2.6, cy + size / 2.6);
-		ctx.stroke();
-	}
+	ctx.save();
+	ctx.fillStyle = color;
+	ctx.beginPath();
+	ctx.moveTo(cx - size / 5, cy - size / 3.5);
+	ctx.lineTo(cx + size / 3.5, cy);
+	ctx.lineTo(cx - size / 5, cy + size / 3.5);
+	ctx.closePath();
+	ctx.fill();
 	ctx.restore();
 }
 
@@ -255,7 +271,7 @@ async function renderBoard({ items, page, totalPages, query, type }) {
 
 	ctx.fillStyle = "#767676";
 	ctx.font = `22px ${FONT}`;
-	ctx.fillText(`${type === "video" ? "Video" : "Image"} · "${query}"`, margin + 62, 82);
+	ctx.fillText(`${type === "video" ? "Video" : "Image"} · "${drawTruncatedText(ctx, query, 500)}"`, margin + 62, 82);
 
 	const pillText = `${page} / ${totalPages}`;
 	ctx.font = `bold 22px ${FONT_BOLD}`;
@@ -307,7 +323,7 @@ async function renderBoard({ items, page, totalPages, query, type }) {
 			ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
 			ctx.fill();
 			ctx.textAlign = "left";
-			drawIcon(ctx, "play", badgeX + 8, badgeY + 8, 16, "#FFFFFF");
+			drawPlay(ctx, badgeX + 8, badgeY + 8, 16, "#FFFFFF");
 			if (item.duration) {
 				ctx.fillStyle = "#FFFFFF";
 				ctx.font = `bold 16px ${FONT_BOLD}`;
@@ -326,14 +342,14 @@ async function renderBoard({ items, page, totalPages, query, type }) {
 		ctx.fillRect(x, y + cardHeight - 100, cardWidth, 100);
 		ctx.restore();
 
+		ctx.font = `bold 20px ${FONT_BOLD}`;
 		const caption = drawTruncatedText(ctx, item.title || item.description || "Pinterest", cardWidth - 32);
 		ctx.fillStyle = "#FFFFFF";
-		ctx.font = `bold 20px ${FONT_BOLD}`;
 		ctx.textAlign = "left";
 		ctx.textBaseline = "alphabetic";
 		ctx.fillText(caption, x + 16, y + cardHeight - 34);
 
-		const subtitle = item.likes ? `♥ ${shortNumber(item.likes)}` : item.author;
+		const subtitle = item.likes ? `♥ ${shortNumber(item.likes)}` : (item.author || "");
 		ctx.font = `18px ${FONT}`;
 		ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
 		ctx.fillText(drawTruncatedText(ctx, subtitle, cardWidth - 32), x + 16, y + cardHeight - 12);
@@ -394,7 +410,7 @@ async function fetchMedia(item, type) {
 	return fallback;
 }
 
-async function sendMedia({ api, event, message, getLang, item, type, replyTo }) {
+async function sendMedia({ api, event, message, getLang, item, type }) {
 	react(api, event.messageID, "⏳");
 	try {
 		const media = await fetchMedia(item, type);
@@ -405,11 +421,7 @@ async function sendMedia({ api, event, message, getLang, item, type, replyTo }) 
 		const attachment = media.stream || await getStreamFromURL(media.url, `pinterest_${Date.now()}.${media.ext}`);
 		if (!attachment)
 			throw new Error("empty attachment");
-		const payload = { body: caption, attachment };
-		if (replyTo)
-			message.reply(payload, () => { });
-		else
-			await message.reply(payload);
+		await message.reply({ body: caption, attachment });
 		react(api, event.messageID, "✅");
 	}
 	catch (err) {
@@ -418,29 +430,59 @@ async function sendMedia({ api, event, message, getLang, item, type, replyTo }) 
 	}
 }
 
+async function sendBoard({ api, event, message, commandName, state }) {
+	const start = (state.page - 1) * ITEMS_PER_PAGE;
+	const pageItems = state.items.slice(start, start + ITEMS_PER_PAGE);
+	const stream = await renderBoard({
+		items: pageItems,
+		page: state.page,
+		totalPages: state.totalPages,
+		query: state.query,
+		type: state.type
+	});
+	const body = buildBody(pageItems, state.page, state.totalPages, state.type, state.query);
+	await new Promise((resolve, reject) => {
+		message.reply({ body, attachment: stream }, (err, info) => {
+			if (err)
+				return reject(err);
+			global.GoatBot.onReply.set(info.messageID, {
+				commandName,
+				messageID: info.messageID,
+				author: event.senderID,
+				state
+			});
+			resolve();
+		});
+	});
+	react(api, event.messageID, "✅");
+}
+
 module.exports = {
 	config: {
 		name: "pinterest",
 		aliases: ["pin"],
-		version: "1.0",
-		author: "Neoaz 🐊",
+		version: "1.1",
+		author: "Neoaz 🐊 (fixed for Raven fork)",
 		countDown: 5,
 		role: 0,
-		description: {
+		shortDescription: {
+			en: "Search Pinterest and browse the results as a board"
+		},
+		longDescription: {
 			en: "Search Pinterest and browse the results as a Pinterest board (images or videos)"
 		},
 		category: "media",
 		guide: {
-			en: "   {pn} [-i | -v] <keyword>"
-				+ "\n   -i: search image pins (default)"
-				+ "\n   -v: search video pins"
-				+ "\n   Example: {pn} -v cats"
+			en: "{pn} [-i | -v] <keyword>"
+				+ "\n-i: search image pins (default)"
+				+ "\n-v: search video pins"
+				+ "\nExample: {pn} -v cats"
 				+ "\n"
-				+ "\n   The board shows numbered pins. Reply with:"
-				+ "\n    a number  → get that image/video"
-				+ "\n    next      → show the next page"
-				+ "\n    prev      → show the previous page"
-				+ "\n    cancel    → close the board"
+				+ "\nThe board shows numbered pins. Reply with:"
+				+ "\n a number  → get that image/video"
+				+ "\n next      → show the next page"
+				+ "\n prev      → show the previous page"
+				+ "\n cancel    → close the board"
 		}
 	},
 
@@ -476,6 +518,7 @@ module.exports = {
 			data = await apiSearch(type, query);
 		}
 		catch (err) {
+			console.error("[pinterest] search failed:", err && err.message ? err.message : err);
 			react(api, event.messageID, "❌");
 			return message.reply(getLang("busy"));
 		}
@@ -485,7 +528,6 @@ module.exports = {
 			react(api, event.messageID, "❌");
 			return message.reply(getLang("noResult", query));
 		}
-		items.__query = query;
 
 		const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
 		const state = {
@@ -493,15 +535,16 @@ module.exports = {
 			query,
 			items,
 			bookmark: data.bookmark || null,
-			hasMore: data.has_more !== false,
+			hasMore: data.has_more !== false && !!data.bookmark,
 			page: 1,
 			totalPages
 		};
 
 		try {
-			await sendBoard({ api, event, message, getLang, commandName, state });
+			await sendBoard({ api, event, message, commandName, state });
 		}
 		catch (err) {
+			console.error("[pinterest] board failed:", err);
 			react(api, event.messageID, "❌");
 			return message.reply(getLang("error", err.message || JSON.stringify(err)));
 		}
@@ -522,13 +565,13 @@ module.exports = {
 
 		const current = state.items.slice((state.page - 1) * ITEMS_PER_PAGE, state.page * ITEMS_PER_PAGE);
 
-		const choice = parseInt(body);
-		if (!isNaN(choice) && /^\d+$/.test(body)) {
+		if (/^\d+$/.test(body)) {
+			const choice = parseInt(body);
 			if (choice < 1 || choice > current.length) {
 				react(api, event.messageID, "❌");
 				return message.reply(getLang("invalidReply", current.length));
 			}
-			return sendMedia({ api, event, message, getLang, item: current[choice - 1], type: state.type, replyTo: true });
+			return sendMedia({ api, event, message, getLang, item: current[choice - 1], type: state.type });
 		}
 
 		let targetPage;
@@ -577,7 +620,7 @@ module.exports = {
 		global.GoatBot.onReply.delete(Reply.messageID);
 		api.unsendMessage(Reply.messageID);
 		try {
-			await sendBoard({ api, event, message, getLang, commandName, state });
+			await sendBoard({ api, event, message, commandName, state });
 		}
 		catch (err) {
 			react(api, event.messageID, "❌");
@@ -585,30 +628,3 @@ module.exports = {
 		}
 	}
 };
-
-async function sendBoard({ api, event, message, commandName, state }) {
-	const start = (state.page - 1) * ITEMS_PER_PAGE;
-	const pageItems = state.items.slice(start, start + ITEMS_PER_PAGE);
-	const stream = await renderBoard({
-		items: pageItems,
-		page: state.page,
-		totalPages: state.totalPages,
-		query: state.query,
-		type: state.type
-	});
-	const body = buildBody(pageItems, state.page, state.totalPages, state.type, state.query);
-	await new Promise((resolve, reject) => {
-		message.reply({ body, attachment: stream }, (err, info) => {
-			if (err)
-				return reject(err);
-			global.GoatBot.onReply.set(info.messageID, {
-				commandName,
-				messageID: info.messageID,
-				author: event.senderID,
-				state
-			});
-			resolve();
-		});
-	});
-	react(api, event.messageID, "✅");
-}
