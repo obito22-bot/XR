@@ -5,7 +5,7 @@ const path = require("path");
 module.exports = {
   config: {
     name: "owner",
-    aliases: ["info" "intro"],
+    aliases: ["info", "intro"],
     version: "1.4.0",
     author: "Anik Islam Sadik",
     role: 0,
