@@ -5,11 +5,11 @@ const path = require("path");
 module.exports = {
   config: {
     name: "owner",
-    aliases: ["info"],
-    version: "1.3.0",
+    aliases: ["info" "intro"],
+    version: "1.4.0",
     author: "Anik Islam Sadik",
     role: 0,
-    shortDescription: "Owner information with image",
+    shortDescription: "Owner information with video",
     category: "Information",
     guide: {
       en: "owner"
@@ -19,40 +19,45 @@ module.exports = {
   onStart: async function ({ api, event }) {
     const ownerText = 
 `╭─ 👑 Oᴡɴᴇʀ Iɴғᴏ 👑 ─╮
-│ 👤 Nᴀᴍᴇ       : ꫝɴ֟፝ɪᴋ ɪsʟꫝᴍ ѕꫝᴅɪᴋ 
-│ 🦋 Nɪᴄᴋ       : কাঁঠ গোলাপ 
-│ 🎂 Aɢᴇ        : 𝟭𝟴+
-│ 💘 Rᴇʟᴀᴛɪᴏɴ : 𝗠𝗶𝗻𝗴𝗲𝗹
+│ 👤 Nᴀᴍᴇ       : Aᴋᴀsʜ Aʜᴍᴇᴅ
+│ 🦋 Nɪᴄᴋ       : ফু্ঁল্ঁ ও্ঁয়া্ঁলা্ঁ
+│ 🎂 Aɢᴇ        : 𝟭𝟵+
+│ 💘 Rᴇʟᴀᴛɪᴏɴ : 𝗦𝗶𝗻𝗴𝗹𝗲
 │ 🎓 Pʀᴏғᴇssɪᴏɴ : 𝗦𝘁𝘂𝗱𝗲𝗻𝘁
-│ 📚 Eᴅᴜᴄᴀᴛɪᴏɴ : 𝗜𝗻𝘁𝗲𝗿 𝟸𝗻𝗱
-│ 🏡 Lᴏᴄᴀᴛɪᴏɴ : 𝗠𝗮𝗗𝗮𝗥𝗶𝗣𝘂𝗥
+│ 📚 Eᴅᴜᴄᴀᴛɪᴏɴ : 𝗜𝗻𝘁𝗲𝗿 𝟭𝘀𝘁 𝗬𝗲𝗮𝗿
+│ 🏡 Lᴏᴄᴀᴛɪᴏɴ : 𝗞𝗵𝘂𝗹𝗻𝗮
 ├─ 🔗 Cᴏɴᴛᴀᴄᴛ ─╮
-│ 📘 Facebook  :  id=61590594545013
-│ 💬 Messenger: id=61590594545013
-│ 📞 WhatsApp  : 01342-925672
+│ 📘 Facebook  :  id=AK A SH ||
+│ 💬 Messenger: id=AK A SH ||
+│ 📞 WhatsApp  : 01614144294
 ╰────────────────╯`;
 
     const cacheDir = path.join(__dirname, "cache");
-    const imgPath = path.join(cacheDir, "owner.jpg");
+    const videoPath = path.join(cacheDir, "owner.mp4");
 
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir);
 
-    const imgLink = "https://i.imgur.com/gyVwtoC.gif";
+    const videoLink = "https://i.imgur.com/Dy3AIw5.mp4";
 
     const send = () => {
       api.sendMessage(
         {
           body: ownerText,
-          attachment: fs.createReadStream(imgPath)
+          attachment: fs.createReadStream(videoPath)
         },
         event.threadID,
-        () => fs.unlinkSync(imgPath),
+        () => {
+          if (fs.existsSync(videoPath)) fs.unlinkSync(videoPath);
+        },
         event.messageID
       );
     };
 
-    request(encodeURI(imgLink))
-      .pipe(fs.createWriteStream(imgPath))
-      .on("close", send)
+    request(encodeURI(videoLink))
+      .on("error", () => {
+        api.sendMessage(ownerText, event.threadID, event.messageID);
+      })
+      .pipe(fs.createWriteStream(videoPath))
+      .on("close", send);
   }
 };
