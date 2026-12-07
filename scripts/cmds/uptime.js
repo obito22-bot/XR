@@ -4,8 +4,8 @@ const si = require("systeminformation");
 module.exports = {
   config: {
     name: "up",
-    aliases: ["up"],
-    version: "1.3",
+    aliases: ["up", "nt"],
+    version: "1.9",
     author: "Anik Islam Sadik",
     countDown: 5,
     role: 0,
@@ -14,11 +14,11 @@ module.exports = {
     category: "system"
   },
 
-  onStart: async function ({ api, event }) {
+  onStart: async function ({ api, event, message }) {
     const delay = ms => new Promise(res => setTimeout(res, ms));
 
-    // সব জায়গায় এই একটা নামই ব্যবহার হবে
     const botName = "Ꭷвιтσ Ᏼσт ѕүѕтєм";
+    const avatarEffects = ["avatar_love", "avatar_anger", "avatar_laugh", "avatar_cry"];
 
     const loadStages = [
       "[ █🗂️░░░░░░░░░░░░░░ ] 10%",
@@ -28,11 +28,20 @@ module.exports = {
       "[ ███████████████ ] 100%"
     ];
 
-    const loading = await api.sendMessage(
-      botName + "...⏳\n" + loadStages[0],
-      event.threadID
-    );
-    const msgID = loading.messageID;
+    const effect = avatarEffects[Math.floor(Math.random() * avatarEffects.length)];
+    const firstBody = botName + "...⏳\n" + loadStages[0];
+
+    api.setMessageReaction("⏳", event.messageID, () => { }, true);
+
+    let msgID;
+    try {
+      // ইফেক্ট শুধু প্রথম মেসেজ পাঠানোর সময় কাজ করে
+      const loading = await message.reply({ body: firstBody, effect });
+      msgID = loading.messageID;
+    } catch (err) {
+      const fallback = await message.reply(firstBody);
+      msgID = fallback.messageID;
+    }
 
     for (let i = 1; i < loadStages.length; i++) {
       await delay(400);
@@ -94,7 +103,10 @@ module.exports = {
     const panel = await buildPanel();
     try {
       await api.editMessage(panel, msgID);
-    } catch {}
+      api.setMessageReaction("✅", event.messageID, () => { }, true);
+    } catch {
+      api.setMessageReaction("❌", event.messageID, () => { }, true);
+    }
 
     const MAX_UPDATES = 24;
     let updateCount = 0;
