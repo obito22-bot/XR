@@ -11,7 +11,7 @@
 		"@distube/ytdl-core": "4.16.12",
 		"axios": "^1.13.5",
 		"axios-cookiejar-support": "^4.0.7",
-		"neokex-fca": "^5.0.6",
+		"mr-juwel-fca": "latest",
 		"dns": "0.2.2",
 		"canvas": "3.2.3",
 		"chalk": "4.1.2",
@@ -47,6 +47,7 @@
 		"qrcode-reader": "1.0.4",
 		"qs": "6.15.2",
 		"searchitunes": "2.6.0",
+		"shaon-videos-downloader": "^1.0.1",
 		"sequelize": "6.37.8",
 		"socket.io": "4.8.3",
 		"sqlite3": "5.1.7",
@@ -58,7 +59,8 @@
 		"websocket-stream": "5.5.2",
 		"ws": "^8.18.0",
 		"yt-search": "2.13.1",
-		"yumi-json-bigint": "1.0.0"
+		"yumi-json-bigint": "1.0.0",
+		"youtube-search-api": "^2.0.1"
 	},
 	"scripts": {
 		"start": "node index.js",
